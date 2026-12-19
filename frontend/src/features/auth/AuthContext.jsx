@@ -12,6 +12,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState(null);
+  const [profileMissing, setProfileMissing] = useState(false);
 
   const syncIdRef = useRef(0);
   const registeringRef = useRef(false);
@@ -21,22 +22,26 @@ export function AuthProvider({ children }) {
     if (!user) {
       setProfile(null);
       setProfileError(null);
+      setProfileMissing(false);
       setProfileLoading(false);
       return null;
     }
 
     setProfileLoading(true);
     setProfileError(null);
+    setProfileMissing(false);
     try {
       const token = await user.getIdToken();
       const result = await apiRequest("/profiles/me", { token });
       if (syncId !== syncIdRef.current) return null;
       setProfile(result);
       setProfileError(null);
+      setProfileMissing(false);
       return result;
     } catch (err) {
       if (syncId !== syncIdRef.current) return null;
       setProfile(null);
+      setProfileMissing(err?.status === 404);
       setProfileError(getProfileErrorMessage(err));
       return null;
     } finally {
@@ -97,6 +102,7 @@ export function AuthProvider({ children }) {
       // without accepting firebaseUid in the request body.
       setProfileLoading(true);
       setProfileError(null);
+      setProfileMissing(false);
       const newProfile = await apiRequest("/profiles/me", {
         method: "PATCH",
         token,
@@ -106,11 +112,13 @@ export function AuthProvider({ children }) {
       if (syncId === syncIdRef.current) {
         setProfile(newProfile);
         setProfileError(null);
+        setProfileMissing(false);
       }
       return newProfile;
     } catch (err) {
       if (syncId === syncIdRef.current) {
         setProfile(null);
+        setProfileMissing(err?.status === 404);
         const message =
           err?.code === "NETWORK_ERROR" || err?.status
             ? `Your Firebase account was created, but syncing your ReSource profile failed: ${getProfileErrorMessage(err)}`
@@ -126,6 +134,38 @@ export function AuthProvider({ children }) {
       }
     }
   }, []);
+
+  const updateUserProfile = useCallback(
+    async ({ displayName, phone, avatarUrl, role }) => {
+      if (!auth || !firebaseUser) {
+        throw new Error("You must be signed in to update your profile.");
+      }
+
+      const token = await firebaseUser.getIdToken();
+      // Only send documented mutable profile fields; backend derives user identity from Bearer token.
+      // TODO(backend-coordination): Confirm with Minhaz that PATCH /api/profiles/me accepts
+      // displayName, phone, avatarUrl, and role updates and returns the updated profile row.
+      const updated = await apiRequest("/profiles/me", {
+        method: "PATCH",
+        token,
+        body: { displayName, phone, avatarUrl, role }
+      });
+
+      if (displayName && displayName !== firebaseUser.displayName) {
+        try {
+          await updateProfile(firebaseUser, { displayName });
+        } catch {
+          // Backend profile already saved; keep UI synchronized with authoritative server response.
+        }
+      }
+
+      setProfile(updated);
+      setProfileError(null);
+      setProfileMissing(false);
+      return updated;
+    },
+    [firebaseUser]
+  );
 
   const login = useCallback(async (email, password) => {
     if (!auth) throw new Error("Firebase is not configured. Configure frontend/.env first.");
@@ -143,6 +183,7 @@ export function AuthProvider({ children }) {
       setFirebaseUser(null);
       setProfile(null);
       setProfileError(null);
+      setProfileMissing(false);
     } catch (err) {
       throw new Error(getAuthErrorMessage(err, "Could not sign out cleanly. Please try again."));
     }
@@ -155,13 +196,27 @@ export function AuthProvider({ children }) {
       loading,
       profileLoading,
       profileError,
+      profileMissing,
       register,
       login,
       logout,
       refreshProfile,
+      updateUserProfile,
       firebaseConfigured
     }),
-    [firebaseUser, profile, loading, profileLoading, profileError, register, login, logout, refreshProfile]
+    [
+      firebaseUser,
+      profile,
+      loading,
+      profileLoading,
+      profileError,
+      profileMissing,
+      register,
+      login,
+      logout,
+      refreshProfile,
+      updateUserProfile
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

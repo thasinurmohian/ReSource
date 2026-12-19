@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { Recycle, Search, PlusCircle, UserCircle, LogOut, Menu, X, AlertTriangle, RefreshCw } from "lucide-react";
+import { Recycle, Search, PlusCircle, UserCircle, LogOut, Menu, X, AlertTriangle, RefreshCw, User } from "lucide-react";
 import { useAuth } from "../features/auth/AuthContext.jsx";
+import { normalizeProfile } from "../features/profile/profileHelpers.js";
 
 export default function SiteLayout() {
   const { firebaseUser, profile, profileLoading, profileError, refreshProfile, logout } = useAuth();
@@ -11,6 +12,8 @@ export default function SiteLayout() {
   const menuButtonRef = useRef(null);
 
   const canShowSellLink = Boolean(profile || firebaseUser);
+  const normalizedProfile = normalizeProfile(profile, firebaseUser);
+  const accountLabel = normalizedProfile.displayName || firebaseUser?.displayName || firebaseUser?.email || "Account";
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -68,9 +71,14 @@ export default function SiteLayout() {
           <div className="hidden items-center gap-2 md:flex">
             {firebaseUser ? (
               <>
-                <span className="max-w-[200px] truncate text-sm text-slate-600" title={profile?.display_name || firebaseUser.email}>
-                  {profile?.display_name || firebaseUser.displayName || firebaseUser.email}
-                </span>
+                <NavLink
+                  to="/profile"
+                  className="nav-link max-w-[210px] rounded-xl border border-slate-200 bg-white px-3 py-2 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf"
+                  title={accountLabel}
+                >
+                  <User size={16} className="shrink-0 text-leaf" aria-hidden="true" />
+                  <span className="truncate">{accountLabel}</span>
+                </NavLink>
                 <button
                   type="button"
                   className="btn-outline !px-3 !py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf"
@@ -128,25 +136,39 @@ export default function SiteLayout() {
               </NavLink>
 
               {canShowSellLink && (
-                <NavLink
-                  to="/listings/new"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf ${
-                      isActive ? "bg-emerald-50 text-leaf" : "text-slate-700 hover:bg-slate-50"
-                    }`
-                  }
-                >
-                  <PlusCircle size={17} aria-hidden="true" />
-                  <span>Sell materials</span>
-                </NavLink>
+                <>
+                  <NavLink
+                    to="/listings/new"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf ${
+                        isActive ? "bg-emerald-50 text-leaf" : "text-slate-700 hover:bg-slate-50"
+                      }`
+                    }
+                  >
+                    <PlusCircle size={17} aria-hidden="true" />
+                    <span>Sell materials</span>
+                  </NavLink>
+                  <NavLink
+                    to="/profile"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf ${
+                        isActive ? "bg-emerald-50 text-leaf" : "text-slate-700 hover:bg-slate-50"
+                      }`
+                    }
+                  >
+                    <User size={17} aria-hidden="true" />
+                    <span>My profile</span>
+                  </NavLink>
+                </>
               )}
 
               <div className="mt-2 border-t border-slate-100 pt-3">
                 {firebaseUser ? (
                   <div className="flex flex-col gap-2">
                     <div className="truncate px-3 text-sm text-slate-600">
-                      Signed in as <strong className="text-slate-800">{profile?.display_name || firebaseUser.displayName || firebaseUser.email}</strong>
+                      Signed in as <strong className="text-slate-800">{accountLabel}</strong>
                     </div>
                     <button
                       type="button"
@@ -189,15 +211,25 @@ export default function SiteLayout() {
               <AlertTriangle size={17} className="mt-0.5 shrink-0 text-orange-700 sm:mt-0" aria-hidden="true" />
               <span>{profileError}</span>
             </div>
-            <button
-              type="button"
-              onClick={refreshProfile}
-              disabled={profileLoading}
-              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-orange-300 bg-white px-3 py-1.5 text-xs font-semibold text-orange-900 hover:bg-orange-100 disabled:opacity-60 sm:self-auto"
-            >
-              <RefreshCw size={14} className={profileLoading ? "animate-spin" : ""} aria-hidden="true" />
-              <span>{profileLoading ? "Retrying…" : "Retry profile sync"}</span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={refreshProfile}
+                disabled={profileLoading}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-orange-300 bg-white px-3 py-1.5 text-xs font-semibold text-orange-900 hover:bg-orange-100 disabled:opacity-60"
+              >
+                <RefreshCw size={14} className={profileLoading ? "animate-spin" : ""} aria-hidden="true" />
+                <span>{profileLoading ? "Retrying…" : "Retry profile sync"}</span>
+              </button>
+              {location.pathname !== "/profile" && (
+                <Link
+                  to="/profile"
+                  className="inline-flex shrink-0 items-center rounded-lg border border-orange-300 bg-white px-3 py-1.5 text-xs font-semibold text-orange-900 hover:bg-orange-100"
+                >
+                  Open profile
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       )}

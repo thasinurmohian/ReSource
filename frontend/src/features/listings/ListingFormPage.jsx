@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { apiRequest } from "../../lib/api.js";
 
@@ -17,14 +17,30 @@ export default function ListingFormPage() {
       <div className="container-shell py-16">
         <div className="notice flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between" role="alert">
           <span>{profileError || "Your ReSource profile could not be loaded."}</span>
-          <button type="button" className="btn-outline !px-3 !py-1.5 text-xs" onClick={refreshProfile}>
-            Retry
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-outline !px-3 !py-1.5 text-xs" onClick={refreshProfile}>
+              Retry
+            </button>
+            <Link to="/profile" className="btn-primary !px-3 !py-1.5 text-xs">
+              Open profile
+            </Link>
+          </div>
         </div>
       </div>
     );
   }
-  if (!["seller", "both"].includes(profile.role)) return <div className="container-shell py-16"><div className="notice">Your profile needs a seller role to publish materials. Please ask the team to add role selection/profile editing before publishing.</div></div>;
+  if (!["seller", "both"].includes(profile.role)) {
+    return (
+      <div className="container-shell py-16">
+        <div className="notice flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <span>Your account role is currently set to Buyer. Switch to Seller or Both to publish materials.</span>
+          <Link to="/profile" className="btn-primary shrink-0 !px-4 !py-2 text-xs">
+            Update role in profile
+          </Link>
+        </div>
+      </div>
+    );
+  }
   return <div className="container-shell max-w-3xl py-12"><p className="eyebrow !text-leaf">Seller workspace</p><h1 className="section-title">Create a listing</h1><form className="mt-8 grid gap-5 rounded-3xl bg-white p-6 shadow-sm sm:grid-cols-2" onSubmit={submit}>
     <label className="sm:col-span-2">Material name<input className="field mt-2" name="title" value={form.title} onChange={change} required maxLength="160"/></label>
     <label className="sm:col-span-2">Description<textarea className="field mt-2 min-h-28" name="description" value={form.description} onChange={change} required maxLength="5000"/></label>
