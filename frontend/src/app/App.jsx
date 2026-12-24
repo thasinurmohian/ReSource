@@ -20,6 +20,7 @@ export default function App() {
   return <Routes><Route element={<SiteLayout/>}>
     <Route index element={<HomePage/>}/>
     <Route path="/materials" element={<ListingsPage/>}/>
+    <Route path="/nearby" element={<ListingsPage initialNearby />}/>
     <Route path="/materials/:id" element={<ListingDetailPage/>}/>
     <Route path="/login" element={<LoginPage/>}/>
     <Route path="/register" element={<RegisterPage/>}/>
