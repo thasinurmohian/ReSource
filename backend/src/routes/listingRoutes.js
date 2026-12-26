@@ -64,6 +64,7 @@ function parsePositiveIntId(rawId) {
 function formatListingRow(row) {
   return {
     id: row.id,
+    seller_id: row.seller_id,
     title: row.title,
     description: row.description,
     category: row.category,
