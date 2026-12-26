@@ -20,3 +20,7 @@ Thumbs.db
 # Test and build outputs
 coverage/
 dist/
+
+# Firebase Admin private credentials
+backend/secrets/
+*service-account*.json

@@ -3,6 +3,8 @@ const cors = require('cors');
 const helmet = require('helmet');
 
 const healthRoutes = require('./routes/healthRoutes');
+const profileRoutes = require('./routes/profileRoutes');
+const listingRoutes = require('./routes/listingRoutes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
@@ -16,6 +18,8 @@ app.use(express.json());
 
 // Routes
 app.use('/api/health', healthRoutes);
+app.use('/api/profiles', profileRoutes);
+app.use('/api/listings', listingRoutes);
 
 // 404 and centralized error handling
 app.use(notFoundHandler);
