@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { Recycle, Search, PlusCircle, UserCircle, LogOut, Menu, X, AlertTriangle, RefreshCw, User, MapPin } from "lucide-react";
+import { Recycle, Search, PlusCircle, UserCircle, LogOut, Menu, X, AlertTriangle, RefreshCw, User, MapPin, ClipboardList } from "lucide-react";
 import { useAuth } from "../features/auth/AuthContext.jsx";
 import { normalizeProfile } from "../features/profile/profileHelpers.js";
 
@@ -65,10 +65,16 @@ export default function SiteLayout() {
               <span>Nearby (1 km)</span>
             </NavLink>
             {canShowSellLink && (
-              <NavLink to="/listings/new" className="nav-link whitespace-nowrap rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf">
-                <PlusCircle size={16} aria-hidden="true" />
-                <span>Sell materials</span>
-              </NavLink>
+              <>
+                <NavLink to="/requests" className="nav-link whitespace-nowrap rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf">
+                  <ClipboardList size={16} aria-hidden="true" />
+                  <span>Requests</span>
+                </NavLink>
+                <NavLink to="/listings/new" className="nav-link whitespace-nowrap rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf">
+                  <PlusCircle size={16} aria-hidden="true" />
+                  <span>Sell materials</span>
+                </NavLink>
+              </>
             )}
           </nav>
 
@@ -154,6 +160,18 @@ export default function SiteLayout() {
 
               {canShowSellLink && (
                 <>
+                  <NavLink
+                    to="/requests"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf ${
+                        isActive ? "bg-emerald-50 text-leaf" : "text-slate-700 hover:bg-slate-50"
+                      }`
+                    }
+                  >
+                    <ClipboardList size={17} aria-hidden="true" />
+                    <span>Requests</span>
+                  </NavLink>
                   <NavLink
                     to="/listings/new"
                     onClick={() => setMobileMenuOpen(false)}

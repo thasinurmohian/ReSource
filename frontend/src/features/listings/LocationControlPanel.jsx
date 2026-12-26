@@ -251,7 +251,7 @@ export default function LocationControlPanel({
             </label>
             <select
               id="manual-preset"
-              className="field mt-1.5 text-sm"
+              className="mt-1.5 w-full rounded-[11px] border border-[#d8e0da] bg-white px-[13px] py-[11px] text-sm text-slate-800 outline-none focus:border-[#2f855a] focus:ring-[3px] focus:ring-[#2f855a]/15"
               value={selectedPreset}
               onChange={handlePresetChange}
             >
