@@ -1,17 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { Recycle, Search, PlusCircle, UserCircle, LogOut, Menu, X, AlertTriangle, RefreshCw, User, MapPin, ClipboardList } from "lucide-react";
+import {
+  Recycle,
+  Search,
+  PlusCircle,
+  UserCircle,
+  LogOut,
+  Menu,
+  X,
+  AlertTriangle,
+  RefreshCw,
+  User,
+  MapPin,
+  ClipboardList,
+  Heart,
+  MessageSquare,
+  Bell,
+  LayoutDashboard,
+  History
+} from "lucide-react";
 import { useAuth } from "../features/auth/AuthContext.jsx";
 import { normalizeProfile } from "../features/profile/profileHelpers.js";
+import { useWishlist } from "../features/wishlist/WishlistContext.jsx";
 
 export default function SiteLayout() {
   const { firebaseUser, profile, profileLoading, profileError, refreshProfile, logout } = useAuth();
+  const { count: wishlistCount } = useWishlist();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const location = useLocation();
   const menuButtonRef = useRef(null);
 
-  const canShowSellLink = Boolean(profile || firebaseUser);
+  const canShowAuthNav = Boolean(profile || firebaseUser);
   const normalizedProfile = normalizeProfile(profile, firebaseUser);
   const accountLabel = normalizedProfile.displayName || firebaseUser?.displayName || firebaseUser?.email || "Account";
 
@@ -55,35 +75,55 @@ export default function SiteLayout() {
             <span>ReSource</span>
           </Link>
 
-          <nav className="hidden items-center gap-4 md:flex lg:gap-6" aria-label="Primary navigation">
+          <nav className="hidden items-center gap-3 lg:flex xl:gap-5" aria-label="Primary navigation">
             <NavLink to="/materials" className="nav-link whitespace-nowrap rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf">
               <Search size={16} aria-hidden="true" />
-              <span>Browse materials</span>
+              <span>Browse</span>
             </NavLink>
             <NavLink to="/nearby" className="nav-link whitespace-nowrap rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf">
               <MapPin size={16} aria-hidden="true" />
               <span>Nearby (1 km)</span>
             </NavLink>
-            {canShowSellLink && (
+            <NavLink to="/wishlist" className="nav-link whitespace-nowrap rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf">
+              <Heart size={16} aria-hidden="true" />
+              <span>Wishlist{wishlistCount > 0 ? ` (${wishlistCount})` : ""}</span>
+            </NavLink>
+            {canShowAuthNav && (
               <>
+                <NavLink to="/dashboard" className="nav-link whitespace-nowrap rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf">
+                  <LayoutDashboard size={16} aria-hidden="true" />
+                  <span>Dashboard</span>
+                </NavLink>
                 <NavLink to="/requests" className="nav-link whitespace-nowrap rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf">
                   <ClipboardList size={16} aria-hidden="true" />
                   <span>Requests</span>
                 </NavLink>
+                <NavLink to="/messages" className="nav-link whitespace-nowrap rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf">
+                  <MessageSquare size={16} aria-hidden="true" />
+                  <span>Messages</span>
+                </NavLink>
                 <NavLink to="/listings/new" className="nav-link whitespace-nowrap rounded-lg px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf">
                   <PlusCircle size={16} aria-hidden="true" />
-                  <span>Sell materials</span>
+                  <span>Sell</span>
                 </NavLink>
               </>
             )}
           </nav>
 
-          <div className="hidden items-center gap-2 md:flex">
+          <div className="hidden items-center gap-2 lg:flex">
             {firebaseUser ? (
               <>
                 <NavLink
+                  to="/notifications"
+                  className="btn-outline !px-3 !py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf"
+                  aria-label="Notifications"
+                  title="Notifications"
+                >
+                  <Bell size={16} aria-hidden="true" />
+                </NavLink>
+                <NavLink
                   to="/profile"
-                  className="nav-link max-w-[210px] rounded-xl border border-slate-200 bg-white px-3 py-2 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf"
+                  className="nav-link max-w-[170px] rounded-xl border border-slate-200 bg-white px-3 py-2 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf"
                   title={accountLabel}
                 >
                   <User size={16} className="shrink-0 text-leaf" aria-hidden="true" />
@@ -115,7 +155,7 @@ export default function SiteLayout() {
           <button
             ref={menuButtonRef}
             type="button"
-            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf md:hidden"
+            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf lg:hidden"
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-navigation"
             aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
@@ -129,9 +169,9 @@ export default function SiteLayout() {
           <nav
             id="mobile-navigation"
             aria-label="Mobile navigation"
-            className="border-t border-emerald-950/10 bg-white md:hidden"
+            className="border-t border-emerald-950/10 bg-white lg:hidden"
           >
-            <div className="container-shell flex flex-col gap-2 py-4">
+            <div className="container-shell flex flex-col gap-1.5 py-4">
               <NavLink
                 to="/materials"
                 onClick={() => setMobileMenuOpen(false)}
@@ -158,8 +198,33 @@ export default function SiteLayout() {
                 <span>Nearby (1 km)</span>
               </NavLink>
 
-              {canShowSellLink && (
+              <NavLink
+                to="/wishlist"
+                onClick={() => setMobileMenuOpen(false)}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf ${
+                    isActive ? "bg-emerald-50 text-leaf" : "text-slate-700 hover:bg-slate-50"
+                  }`
+                }
+              >
+                <Heart size={17} aria-hidden="true" />
+                <span>Wishlist{wishlistCount > 0 ? ` (${wishlistCount})` : ""}</span>
+              </NavLink>
+
+              {canShowAuthNav && (
                 <>
+                  <NavLink
+                    to="/dashboard"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf ${
+                        isActive ? "bg-emerald-50 text-leaf" : "text-slate-700 hover:bg-slate-50"
+                      }`
+                    }
+                  >
+                    <LayoutDashboard size={17} aria-hidden="true" />
+                    <span>Dashboard</span>
+                  </NavLink>
                   <NavLink
                     to="/requests"
                     onClick={() => setMobileMenuOpen(false)}
@@ -171,6 +236,42 @@ export default function SiteLayout() {
                   >
                     <ClipboardList size={17} aria-hidden="true" />
                     <span>Requests</span>
+                  </NavLink>
+                  <NavLink
+                    to="/messages"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf ${
+                        isActive ? "bg-emerald-50 text-leaf" : "text-slate-700 hover:bg-slate-50"
+                      }`
+                    }
+                  >
+                    <MessageSquare size={17} aria-hidden="true" />
+                    <span>Messages</span>
+                  </NavLink>
+                  <NavLink
+                    to="/notifications"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf ${
+                        isActive ? "bg-emerald-50 text-leaf" : "text-slate-700 hover:bg-slate-50"
+                      }`
+                    }
+                  >
+                    <Bell size={17} aria-hidden="true" />
+                    <span>Notifications</span>
+                  </NavLink>
+                  <NavLink
+                    to="/transactions"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf ${
+                        isActive ? "bg-emerald-50 text-leaf" : "text-slate-700 hover:bg-slate-50"
+                      }`
+                    }
+                  >
+                    <History size={17} aria-hidden="true" />
+                    <span>Transaction history</span>
                   </NavLink>
                   <NavLink
                     to="/listings/new"

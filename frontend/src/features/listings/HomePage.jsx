@@ -1,5 +1,12 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, Recycle, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowRight, Recycle, MapPin, ShieldCheck, Boxes, Trees, LayoutGrid, Wrench } from "lucide-react";
+
+const HERO_MATERIALS = [
+  { name: "Bricks", Icon: Boxes },
+  { name: "Timber", Icon: Trees },
+  { name: "Tiles", Icon: LayoutGrid },
+  { name: "Steel", Icon: Wrench }
+];
 
 export default function HomePage() {
   return <div>
@@ -19,7 +26,15 @@ export default function HomePage() {
             <div className="rounded-3xl bg-[#e7e2d4] p-7 text-forest">
               <div className="flex items-center justify-between"><span className="text-sm font-bold uppercase tracking-widest">Reuse marketplace</span><Recycle/></div>
               <div className="mt-8 grid grid-cols-2 gap-3">
-                {["Bricks","Timber","Tiles","Steel"].map((item,i)=><div key={item} className="rounded-2xl bg-white p-4"><div className="mb-3 flex h-16 items-center justify-center rounded-xl bg-emerald-50 text-3xl">{["🧱","🪵","◻️","🔩"][i]}</div><b>{item}</b><p className="text-xs text-slate-500">Available materials</p></div>)}
+                {HERO_MATERIALS.map(({ name, Icon }) => (
+                  <div key={name} className="rounded-2xl bg-white p-4">
+                    <div className="mb-3 flex h-16 items-center justify-center rounded-xl bg-emerald-50 text-leaf">
+                      <Icon size={28} aria-hidden="true" />
+                    </div>
+                    <b>{name}</b>
+                    <p className="text-xs text-slate-500">Available materials</p>
+                  </div>
+                ))}
               </div>
               <div className="mt-4 flex items-center gap-2 rounded-xl bg-white p-3 text-sm"><MapPin size={16}/> Find materials around your area</div>
             </div>

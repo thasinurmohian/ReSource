@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, ClipboardList, RefreshCw, Search, X } from "lucide-react";
+import { Check, ClipboardList, MessageSquare, RefreshCw, Search, X } from "lucide-react";
 import { apiRequest } from "../../lib/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import OfferNegotiationPanel from "./OfferNegotiationPanel.jsx";
@@ -234,6 +234,18 @@ export default function RequestsPage() {
 
                     <p className="mt-1 text-xs text-slate-500">
                       {isSellerTab ? `Buyer: ${req.buyerName}` : `Seller: ${req.sellerName}`}
+                      {req.listingId && (
+                        <>
+                          {" · "}
+                          <Link
+                            to={`/messages?listingId=${req.listingId}`}
+                            className="inline-flex items-center gap-1 font-semibold text-leaf hover:underline"
+                          >
+                            <MessageSquare size={12} aria-hidden="true" />
+                            <span>Message {isSellerTab ? "buyer" : "seller"}</span>
+                          </Link>
+                        </>
+                      )}
                     </p>
 
                     {req.message && (

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { MapPin, ArrowLeft, Navigation, Send, CheckCircle2, ClipboardList } from "lucide-react";
+import { MapPin, ArrowLeft, Navigation, Send, CheckCircle2, ClipboardList, Heart, MessageSquare } from "lucide-react";
 import { apiRequest } from "../../lib/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { useWishlist } from "../wishlist/WishlistContext.jsx";
 import ListingReviewsSection from "../reviews/ListingReviewsSection.jsx";
 import {
   getRequestErrorMessage,
@@ -21,6 +22,7 @@ export default function ListingDetailPage() {
   const { id } = useParams();
   const location = useLocation();
   const { firebaseUser, profile } = useAuth();
+  const { isSaved, toggleItem } = useWishlist();
   const [item, setItem] = useState(null);
   const [error, setError] = useState("");
   const [userLocation] = useState(() => loadSavedLocation());
@@ -64,6 +66,7 @@ export default function ListingDetailPage() {
   const distanceKm = getListingDistanceKm(item, userLocation);
   const isFree = Boolean(item.is_free || item.isFree);
   const ownListing = isOwnListing(item, profile);
+  const saved = isSaved(item.id);
 
   async function handleRequestSubmit(e) {
     e.preventDefault();
@@ -180,6 +183,27 @@ export default function ListingDetailPage() {
               )}
             </p>
             <p className="mt-4 text-sm text-slate-500">Seller: {item.seller_name || "ReSource seller"}</p>
+
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => toggleItem(item)}
+                aria-pressed={saved}
+                className={`btn-outline !px-4 !py-2 text-xs ${
+                  saved ? "!border-leaf/40 !bg-emerald-50 !text-forest" : ""
+                }`}
+              >
+                <Heart size={14} className={saved ? "fill-leaf text-leaf" : ""} aria-hidden="true" />
+                <span>{saved ? "Saved in wishlist" : "Save to wishlist"}</span>
+              </button>
+
+              {firebaseUser && !ownListing && (
+                <Link to={`/messages?listingId=${item.id}`} className="btn-outline !px-4 !py-2 text-xs">
+                  <MessageSquare size={14} className="text-leaf" aria-hidden="true" />
+                  <span>Contact seller</span>
+                </Link>
+              )}
+            </div>
           </div>
 
           <section

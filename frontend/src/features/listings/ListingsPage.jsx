@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Search, MapPin, Package, Navigation } from "lucide-react";
+import { Search, MapPin, Package, Navigation, Heart } from "lucide-react";
 import { apiRequest } from "../../lib/api.js";
+import { useWishlist } from "../wishlist/WishlistContext.jsx";
 import LocationControlPanel from "./LocationControlPanel.jsx";
 import {
   DEFAULT_RADIUS_KM,
@@ -16,6 +17,7 @@ export default function ListingsPage({ initialNearby = false }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { isSaved, toggleItem } = useWishlist();
   const [query, setQuery] = useState(() => searchParams.get("q") || "");
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -262,39 +264,63 @@ export default function ListingsPage({ initialNearby = false }) {
             </p>
           )}
           <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {listings.map(item => (
-              <Link to={`/materials/${item.id}`} key={item.id} className="material-card">
-                <div className="flex h-40 items-center justify-center bg-emerald-50 text-5xl" aria-hidden="true">
-                  🧱
-                </div>
-                <div className="p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <h2 className="font-bold text-forest">{item.title}</h2>
-                    <span className="price-tag">{item.is_free || item.isFree ? "Free" : `৳${item.price}`}</span>
-                  </div>
-                  <p className="mt-2 line-clamp-2 text-sm text-slate-600">{item.description}</p>
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                    <span>
-                      {item.category} · {item.condition}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <MapPin size={13} aria-hidden="true" />
-                      {item.address || "Location unspecified"}
-                    </span>
-                  </div>
-                  {(userLocation || item._distanceKm !== null) && (
-                    <div className="mt-3 flex items-center gap-1.5 border-t border-slate-100 pt-3 text-xs font-semibold text-leaf">
-                      <Navigation size={13} aria-hidden="true" />
-                      <span>
-                        {item._distanceKm !== null
-                          ? formatDistance(item._distanceKm)
-                          : "Distance unavailable (coordinates missing)"}
-                      </span>
+            {listings.map(item => {
+              const saved = isSaved(item.id);
+              return (
+                <article key={item.id} className="material-card flex flex-col justify-between">
+                  <Link to={`/materials/${item.id}`} className="block flex-1">
+                    <div className="flex h-40 items-center justify-center bg-emerald-50 text-5xl" aria-hidden="true">
+                      🧱
                     </div>
-                  )}
-                </div>
-              </Link>
-            ))}
+                    <div className="p-5 pb-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <h2 className="font-bold text-forest">{item.title}</h2>
+                        <span className="price-tag">{item.is_free || item.isFree ? "Free" : `৳${item.price}`}</span>
+                      </div>
+                      <p className="mt-2 line-clamp-2 text-sm text-slate-600">{item.description}</p>
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                        <span>
+                          {item.category} · {item.condition}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <MapPin size={13} aria-hidden="true" />
+                          {item.address || "Location unspecified"}
+                        </span>
+                      </div>
+                      {(userLocation || item._distanceKm !== null) && (
+                        <div className="mt-3 flex items-center gap-1.5 border-t border-slate-100 pt-3 text-xs font-semibold text-leaf">
+                          <Navigation size={13} aria-hidden="true" />
+                          <span>
+                            {item._distanceKm !== null
+                              ? formatDistance(item._distanceKm)
+                              : "Distance unavailable (coordinates missing)"}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </Link>
+                  <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-5 py-3">
+                    <Link to={`/materials/${item.id}`} className="text-xs font-bold text-leaf hover:underline">
+                      View details
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => toggleItem(item)}
+                      aria-pressed={saved}
+                      aria-label={saved ? `Remove ${item.title} from wishlist` : `Save ${item.title} to wishlist`}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                        saved
+                          ? "border-leaf/40 bg-emerald-50 text-forest"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      <Heart size={13} className={saved ? "fill-leaf text-leaf" : ""} aria-hidden="true" />
+                      <span>{saved ? "Saved" : "Save"}</span>
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </>
       )}
