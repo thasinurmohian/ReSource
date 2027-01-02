@@ -3,6 +3,10 @@ export const REQUEST_STATUS_META = {
     label: "Pending",
     badgeClass: "bg-amber-50 text-amber-800 border-amber-200"
   },
+  countered: {
+    label: "Countered",
+    badgeClass: "bg-indigo-50 text-indigo-800 border-indigo-200"
+  },
   accepted: {
     label: "Accepted",
     badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200"
@@ -20,6 +24,10 @@ export const REQUEST_STATUS_META = {
     badgeClass: "bg-teal-50 text-teal-800 border-teal-200"
   }
 };
+
+export const NEGOTIABLE_REQUEST_STATUSES = ["pending", "countered"];
+export const ACTIVE_REQUEST_STATUSES = ["pending", "countered", "accepted"];
+export const TERMINAL_REQUEST_STATUSES = ["rejected", "cancelled", "completed"];
 
 export function getRequestStatusMeta(status) {
   const key = String(status || "pending").toLowerCase();
@@ -53,11 +61,13 @@ export function normalizeRequest(raw) {
     sellerId: raw.seller_id ?? raw.sellerId ?? null,
     buyerName: raw.buyer_name ?? raw.buyerName ?? "Buyer",
     sellerName: raw.seller_name ?? raw.sellerName ?? "Seller",
+    conversationId: raw.conversation_id ?? raw.conversationId ?? null,
     requestedQuantity: Number(raw.requested_quantity ?? raw.requestedQuantity ?? raw.quantity ?? 0),
-    message: raw.message ?? "",
+    message: typeof raw.message === "string" ? raw.message : "",
     status: String(raw.status || "pending").toLowerCase(),
+    latestOfferId: raw.latest_offer_id ?? raw.latestOfferId ?? null,
     latestOfferPrice:
-      raw.latest_offered_price ?? raw.latestOfferedPrice ?? raw.offered_price ?? raw.offeredPrice ?? null,
+      raw.latest_offered_price ?? raw.latestOfferedPrice ?? raw.latest_unit_price ?? raw.latestUnitPrice ?? raw.offered_price ?? raw.offeredPrice ?? null,
     createdAt: raw.created_at ?? raw.createdAt ?? null,
     updatedAt: raw.updated_at ?? raw.updatedAt ?? null
   };
@@ -65,15 +75,45 @@ export function normalizeRequest(raw) {
 
 export function normalizeOffer(raw) {
   if (!raw || typeof raw !== "object") return null;
+  const rawPrice = raw.unit_price ?? raw.unitPrice ?? raw.offered_price ?? raw.offeredPrice;
+  const numericPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" ? Number(rawPrice) : null;
+
   return {
     id: raw.id,
     requestId: raw.request_id ?? raw.requestId ?? null,
     senderId: raw.sender_id ?? raw.senderId ?? null,
     senderName: raw.sender_name ?? raw.senderName ?? "Participant",
     senderRole: raw.sender_role ?? raw.senderRole ?? null,
-    offeredPrice: Number(raw.offered_price ?? raw.offeredPrice ?? 0),
+    action: String(raw.action || "counter").toLowerCase(),
+    unitPrice: Number.isFinite(numericPrice) ? numericPrice : null,
+    offeredPrice: Number.isFinite(numericPrice) ? numericPrice : null,
     note: raw.note ?? "",
     createdAt: raw.created_at ?? raw.createdAt ?? null
+  };
+}
+
+export function normalizeOffersResponse(data, fallbackRequestId = null) {
+  if (Array.isArray(data)) {
+    const offers = data.map(normalizeOffer).filter(Boolean);
+    return {
+      requestId: fallbackRequestId,
+      requestStatus: null,
+      latestOfferId: offers.length > 0 ? offers[offers.length - 1].id : null,
+      canRespond: true,
+      offers
+    };
+  }
+
+  const obj = data && typeof data === "object" ? data : {};
+  const rawOffers = Array.isArray(obj.offers) ? obj.offers : Array.isArray(obj.items) ? obj.items : [];
+  const offers = rawOffers.map(normalizeOffer).filter(Boolean);
+
+  return {
+    requestId: obj.request_id ?? obj.requestId ?? fallbackRequestId,
+    requestStatus: obj.request_status ? String(obj.request_status).toLowerCase() : null,
+    latestOfferId: obj.latest_offer_id ?? obj.latestOfferId ?? null,
+    canRespond: obj.can_respond !== undefined ? Boolean(obj.can_respond) : true,
+    offers
   };
 }
 
@@ -138,7 +178,7 @@ export function validateOfferForm({ offeredPrice, note }) {
   const priceNum = Number(rawPrice);
 
   if (rawPrice === "" || rawPrice === null || rawPrice === undefined || !Number.isFinite(priceNum)) {
-    errors.offeredPrice = "Enter a valid numeric price offer.";
+    errors.offeredPrice = "Enter a valid numeric unit price.";
   } else if (priceNum < 0) {
     errors.offeredPrice = "Price offer cannot be negative.";
   } else if (priceNum > 100000000) {
@@ -150,11 +190,15 @@ export function validateOfferForm({ offeredPrice, note }) {
     errors.note = "Offer note must be 500 characters or fewer.";
   }
 
+  const rounded = Number.isFinite(priceNum) ? Number(priceNum.toFixed(2)) : 0;
+
   return {
     valid: Object.keys(errors).length === 0,
     errors,
     cleaned: {
-      offeredPrice: Number(priceNum.toFixed(2)),
+      action: "counter",
+      unit_price: rounded,
+      offeredPrice: rounded,
       note: trimmedNote
     }
   };

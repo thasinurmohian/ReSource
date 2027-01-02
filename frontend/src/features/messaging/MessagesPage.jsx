@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, MessageSquare, RefreshCw, Send } from "lucide-react";
+import { ArrowLeft, Lock, MessageSquare, RefreshCw, Send } from "lucide-react";
 import { apiRequest } from "../../lib/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import {
   MAX_MESSAGE_LENGTH,
+  buildMessagesQuery,
+  createClientMessageId,
   getMessagingErrorMessage,
+  isConversationReadOnly,
   normalizeConversation,
   normalizeMessage,
+  unwrapMessagesResponse,
   validateMessageForm
 } from "./messagingHelpers.js";
 
@@ -26,25 +30,24 @@ function formatTime(value) {
 export default function MessagesPage() {
   const { firebaseUser, profile } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedListingId = searchParams.get("listingId");
   const requestedConversationId = searchParams.get("conversationId");
 
   const [conversations, setConversations] = useState([]);
+  const [myRequests, setMyRequests] = useState([]);
   const [convoLoading, setConvoLoading] = useState(true);
   const [convoError, setConvoError] = useState("");
 
   const [activeId, setActiveId] = useState(requestedConversationId || null);
   const [messages, setMessages] = useState([]);
+  const [pagination, setPagination] = useState({ hasMore: false, oldestId: null, newestId: null });
   const [msgLoading, setMsgLoading] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [msgError, setMsgError] = useState("");
 
   const [body, setBody] = useState("");
   const [inputError, setInputError] = useState("");
   const [sendError, setSendError] = useState("");
   const [sending, setSending] = useState(false);
-  const [startError, setStartError] = useState("");
-
-  const startedListingRef = useRef(null);
 
   const loadConversations = useCallback(async () => {
     if (!firebaseUser) {
@@ -55,12 +58,25 @@ export default function MessagesPage() {
     setConvoError("");
     try {
       const token = await firebaseUser.getIdToken();
-      const data = await apiRequest("/conversations", { token });
-      const list = Array.isArray(data) ? data : data?.data || [];
-      const normalized = list.map(item => normalizeConversation(item, profile)).filter(Boolean);
-      setConversations(normalized);
-      if (!activeId && normalized.length > 0 && !requestedListingId) {
-        setActiveId(normalized[0].id);
+      const [convResult, reqResult] = await Promise.allSettled([
+        apiRequest("/conversations", { token }),
+        apiRequest("/requests/mine", { token })
+      ]);
+
+      if (reqResult.status === "fulfilled") {
+        const reqList = Array.isArray(reqResult.value) ? reqResult.value : reqResult.value?.data || [];
+        setMyRequests(reqList);
+      }
+
+      if (convResult.status === "fulfilled") {
+        const list = Array.isArray(convResult.value) ? convResult.value : convResult.value?.data || [];
+        const normalized = list.map(item => normalizeConversation(item, profile)).filter(Boolean);
+        setConversations(normalized);
+        if (!activeId && normalized.length > 0) {
+          setActiveId(normalized[0].id);
+        }
+      } else {
+        throw convResult.reason;
       }
     } catch (err) {
       setConvoError(getMessagingErrorMessage(err, "load conversations"));
@@ -68,67 +84,61 @@ export default function MessagesPage() {
     } finally {
       setConvoLoading(false);
     }
-  }, [firebaseUser, profile, activeId, requestedListingId]);
+  }, [firebaseUser, profile, activeId]);
 
   useEffect(() => {
     loadConversations();
   }, [loadConversations]);
 
   useEffect(() => {
-    if (!firebaseUser || !requestedListingId) return;
-    if (startedListingRef.current === requestedListingId) return;
-    startedListingRef.current = requestedListingId;
-
-    let cancelled = false;
-    async function startConversation() {
-      setStartError("");
-      try {
-        const token = await firebaseUser.getIdToken();
-        const created = await apiRequest("/conversations", {
-          method: "POST",
-          token,
-          body: { listingId: Number(requestedListingId) || requestedListingId }
-        });
-        if (cancelled) return;
-        const normalized = normalizeConversation(created, profile);
-        if (normalized?.id != null) {
-          setConversations(prev => {
-            const exists = prev.some(c => String(c.id) === String(normalized.id));
-            return exists ? prev : [normalized, ...prev];
-          });
-          setActiveId(normalized.id);
-          const nextParams = new URLSearchParams(searchParams);
-          nextParams.delete("listingId");
-          nextParams.set("conversationId", String(normalized.id));
-          setSearchParams(nextParams, { replace: true });
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setStartError(getMessagingErrorMessage(err, "start conversation"));
-        }
-      }
+    if (requestedConversationId) {
+      setActiveId(requestedConversationId);
     }
-    startConversation();
-    return () => {
-      cancelled = true;
-    };
-  }, [firebaseUser, requestedListingId, profile, searchParams, setSearchParams]);
+  }, [requestedConversationId]);
 
   const loadMessages = useCallback(
-    async conversationId => {
+    async (conversationId, { beforeId = null, afterId = null, appendOlder = false, appendNewer = false } = {}) => {
       if (!firebaseUser || !conversationId) return;
-      setMsgLoading(true);
+      if (appendOlder) {
+        setLoadingOlder(true);
+      } else if (!appendNewer) {
+        setMsgLoading(true);
+      }
       setMsgError("");
+
       try {
         const token = await firebaseUser.getIdToken();
-        const data = await apiRequest(`/conversations/${conversationId}/messages`, { token });
-        const list = Array.isArray(data) ? data : data?.data || [];
-        setMessages(list.map(item => normalizeMessage(item, profile)).filter(Boolean));
+        const qs = buildMessagesQuery({ beforeId, afterId, limit: 50 });
+        const data = await apiRequest(`/conversations/${conversationId}/messages${qs}`, { token });
+        const unwrapped = unwrapMessagesResponse(data, profile);
+
+        if (appendOlder) {
+          setMessages(prev => [...unwrapped.items, ...prev]);
+          setPagination(prev => ({
+            ...unwrapped.pagination,
+            newestId: prev.newestId ?? unwrapped.pagination.newestId
+          }));
+        } else if (appendNewer) {
+          setMessages(prev => {
+            const seen = new Set(prev.map(m => String(m.id)));
+            const fresh = unwrapped.items.filter(m => !seen.has(String(m.id)));
+            return fresh.length > 0 ? [...prev, ...fresh] : prev;
+          });
+          if (unwrapped.pagination.newestId !== null) {
+            setPagination(prev => ({ ...prev, newestId: unwrapped.pagination.newestId }));
+          }
+        } else {
+          setMessages(unwrapped.items);
+          setPagination(unwrapped.pagination);
+        }
       } catch (err) {
         setMsgError(getMessagingErrorMessage(err, "load messages"));
-        setMessages([]);
+        if (!appendOlder && !appendNewer) {
+          setMessages([]);
+        }
       } finally {
         setMsgLoading(false);
+        setLoadingOlder(false);
       }
     },
     [firebaseUser, profile]
@@ -139,6 +149,7 @@ export default function MessagesPage() {
       loadMessages(activeId);
     } else {
       setMessages([]);
+      setPagination({ hasMore: false, oldestId: null, newestId: null });
     }
   }, [activeId, loadMessages]);
 
@@ -147,10 +158,31 @@ export default function MessagesPage() {
     [conversations, activeId]
   );
 
+  const readOnly = useMemo(
+    () => isConversationReadOnly(activeConversation, myRequests),
+    [activeConversation, myRequests]
+  );
+
+  function selectConversation(convoId) {
+    setActiveId(convoId);
+    const nextParams = new URLSearchParams(searchParams);
+    if (convoId) {
+      nextParams.set("conversationId", String(convoId));
+    } else {
+      nextParams.delete("conversationId");
+    }
+    setSearchParams(nextParams, { replace: true });
+  }
+
   async function handleSend(e) {
     e.preventDefault();
     setInputError("");
     setSendError("");
+
+    if (readOnly) {
+      setSendError("This conversation is read-only because there is no active request.");
+      return;
+    }
 
     const validation = validateMessageForm({ body });
     if (!validation.valid) {
@@ -163,23 +195,26 @@ export default function MessagesPage() {
       return;
     }
 
+    const clientMessageId = createClientMessageId();
     setSending(true);
     try {
       const token = await firebaseUser.getIdToken();
       const created = await apiRequest(`/conversations/${activeId}/messages`, {
         method: "POST",
         token,
-        body: { body: validation.cleaned }
+        body: { body: validation.cleaned, client_message_id: clientMessageId }
       });
       const normalized = normalizeMessage(created, profile) || {
-        id: Date.now(),
+        id: clientMessageId,
         conversationId: activeId,
         senderName: profile?.displayName || profile?.display_name || "You",
         body: validation.cleaned,
+        clientMessageId,
         createdAt: new Date().toISOString(),
         isMine: true
       };
       setMessages(prev => [...prev, { ...normalized, isMine: true }]);
+      setPagination(prev => ({ ...prev, newestId: normalized.id ?? prev.newestId }));
       setConversations(prev =>
         prev.map(c =>
           String(c.id) === String(activeId)
@@ -202,7 +237,7 @@ export default function MessagesPage() {
           <p className="eyebrow !text-leaf">Direct Communication</p>
           <h1 className="section-title">Messages</h1>
           <p className="mt-2 text-sm text-slate-600 sm:text-base">
-            Coordinate pickup times, material inspection, and questions directly with buyers and sellers.
+            Coordinate pickup times, material inspection, and questions on active material requests.
           </p>
         </div>
 
@@ -216,12 +251,6 @@ export default function MessagesPage() {
           <span>{convoLoading ? "Refreshing…" : "Refresh"}</span>
         </button>
       </div>
-
-      {startError && (
-        <div className="notice mt-6" role="alert">
-          {startError}
-        </div>
-      )}
 
       {convoLoading ? (
         <div className="mt-8 rounded-3xl border border-slate-200 bg-white p-10 text-center text-slate-500">
@@ -244,7 +273,7 @@ export default function MessagesPage() {
           <MessageSquare className="mx-auto text-leaf" size={34} aria-hidden="true" />
           <h2 className="mt-3 text-xl font-bold text-forest">No conversations yet</h2>
           <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
-            Browse materials and use “Contact seller” on a listing to start a direct conversation.
+            Conversations are started automatically when you submit a material request on a listing.
           </p>
           <Link to="/materials" className="btn-primary mt-5">
             Browse materials
@@ -268,7 +297,7 @@ export default function MessagesPage() {
                   <li key={convo.id}>
                     <button
                       type="button"
-                      onClick={() => setActiveId(convo.id)}
+                      onClick={() => selectConversation(convo.id)}
                       className={`w-full rounded-2xl border p-3.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf ${
                         selected
                           ? "border-leaf bg-emerald-50/70"
@@ -309,10 +338,10 @@ export default function MessagesPage() {
             ) : (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 sm:px-6">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex min-w-0 items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => setActiveId(null)}
+                      onClick={() => selectConversation(null)}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 md:hidden"
                     >
                       <ArrowLeft size={14} aria-hidden="true" />
@@ -334,9 +363,39 @@ export default function MessagesPage() {
                       )}
                     </div>
                   </div>
+
+                  {pagination.newestId !== null && (
+                    <button
+                      type="button"
+                      onClick={() => loadMessages(activeConversation.id, { afterId: pagination.newestId, appendNewer: true })}
+                      disabled={msgLoading}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-leaf hover:underline disabled:opacity-50"
+                    >
+                      <RefreshCw size={12} aria-hidden="true" />
+                      <span>Check new</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
+                  {pagination.hasMore && pagination.oldestId !== null && (
+                    <div className="text-center">
+                      <button
+                        type="button"
+                        disabled={loadingOlder}
+                        onClick={() =>
+                          loadMessages(activeConversation.id, {
+                            beforeId: pagination.oldestId,
+                            appendOlder: true
+                          })
+                        }
+                        className="btn-outline !px-3 !py-1.5 text-xs"
+                      >
+                        {loadingOlder ? "Loading older…" : "Load older messages"}
+                      </button>
+                    </div>
+                  )}
+
                   {msgLoading ? (
                     <p className="text-center text-sm text-slate-500">Loading messages…</p>
                   ) : msgError ? (
@@ -371,43 +430,55 @@ export default function MessagesPage() {
                   )}
                 </div>
 
-                <form onSubmit={handleSend} className="border-t border-slate-100 p-4 sm:px-6" noValidate>
-                  {inputError && (
-                    <p className="mb-2 text-xs font-medium text-orange-800" role="alert">
-                      {inputError}
-                    </p>
-                  )}
-                  {sendError && (
-                    <p className="notice mb-2 text-xs" role="alert">
-                      {sendError}
-                    </p>
-                  )}
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                    <div className="flex-1">
-                      <label htmlFor="chat-message-input" className="sr-only">
-                        Message
-                      </label>
-                      <textarea
-                        id="chat-message-input"
-                        rows={2}
-                        maxLength={MAX_MESSAGE_LENGTH}
-                        placeholder="Write a message about availability or pickup…"
-                        className="field text-sm"
-                        value={body}
-                        onChange={e => {
-                          setBody(e.target.value);
-                          if (inputError) setInputError("");
-                          if (sendError) setSendError("");
-                        }}
-                        aria-invalid={Boolean(inputError)}
-                      />
-                    </div>
-                    <button type="submit" disabled={sending} className="btn-primary shrink-0 !px-5 !py-3">
-                      <Send size={15} aria-hidden="true" />
-                      <span>{sending ? "Sending…" : "Send"}</span>
-                    </button>
+                {readOnly ? (
+                  <div
+                    className="flex items-center gap-2 border-t border-slate-100 bg-slate-50 p-4 text-xs font-medium text-slate-600 sm:px-6"
+                    role="status"
+                  >
+                    <Lock size={15} className="shrink-0 text-slate-500" aria-hidden="true" />
+                    <span>
+                      This conversation is read-only because there is no active material request (all linked requests are completed, rejected, or cancelled).
+                    </span>
                   </div>
-                </form>
+                ) : (
+                  <form onSubmit={handleSend} className="border-t border-slate-100 p-4 sm:px-6" noValidate>
+                    {inputError && (
+                      <p className="mb-2 text-xs font-medium text-orange-800" role="alert">
+                        {inputError}
+                      </p>
+                    )}
+                    {sendError && (
+                      <p className="notice mb-2 text-xs" role="alert">
+                        {sendError}
+                      </p>
+                    )}
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                      <div className="flex-1">
+                        <label htmlFor="chat-message-input" className="sr-only">
+                          Message
+                        </label>
+                        <textarea
+                          id="chat-message-input"
+                          rows={2}
+                          maxLength={MAX_MESSAGE_LENGTH}
+                          placeholder="Write a message about availability or pickup…"
+                          className="field text-sm"
+                          value={body}
+                          onChange={e => {
+                            setBody(e.target.value);
+                            if (inputError) setInputError("");
+                            if (sendError) setSendError("");
+                          }}
+                          aria-invalid={Boolean(inputError)}
+                        />
+                      </div>
+                      <button type="submit" disabled={sending} className="btn-primary shrink-0 !px-5 !py-3">
+                        <Send size={15} aria-hidden="true" />
+                        <span>{sending ? "Sending…" : "Send"}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
               </>
             )}
           </section>

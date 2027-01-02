@@ -1,8 +1,14 @@
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Handshake, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Handshake, RefreshCw, X } from "lucide-react";
 import { apiRequest } from "../../lib/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
-import { getRequestErrorMessage, normalizeOffer, validateOfferForm } from "./requestHelpers.js";
+import {
+  NEGOTIABLE_REQUEST_STATUSES,
+  getRequestErrorMessage,
+  normalizeOffer,
+  normalizeOffersResponse,
+  validateOfferForm
+} from "./requestHelpers.js";
 
 function formatTimestamp(value) {
   if (!value) return "";
@@ -16,10 +22,13 @@ function formatTimestamp(value) {
   });
 }
 
-export default function OfferNegotiationPanel({ request, roleView, onOfferSubmitted }) {
+export default function OfferNegotiationPanel({ request, roleView, onOfferUpdated }) {
   const { firebaseUser } = useAuth();
   const [open, setOpen] = useState(false);
   const [offers, setOffers] = useState([]);
+  const [serverStatus, setServerStatus] = useState(null);
+  const [latestOfferId, setLatestOfferId] = useState(request.latestOfferId ?? null);
+  const [canRespond, setCanRespond] = useState(true);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -38,9 +47,16 @@ export default function OfferNegotiationPanel({ request, roleView, onOfferSubmit
     try {
       const token = await firebaseUser.getIdToken();
       const data = await apiRequest(`/requests/${request.id}/offers`, { token });
-      const list = Array.isArray(data) ? data : data?.data || [];
-      setOffers(list.map(normalizeOffer).filter(Boolean));
+      const normalized = normalizeOffersResponse(data, request.id);
+      setOffers(normalized.offers);
+      setServerStatus(normalized.requestStatus);
+      setLatestOfferId(normalized.latestOfferId);
+      setCanRespond(normalized.canRespond);
       setHasLoaded(true);
+
+      if (normalized.requestStatus && normalized.requestStatus !== request.status) {
+        onOfferUpdated?.(request.id, { status: normalized.requestStatus });
+      }
     } catch (err) {
       setLoadError(getRequestErrorMessage(err, "offer history"));
     } finally {
@@ -56,45 +72,96 @@ export default function OfferNegotiationPanel({ request, roleView, onOfferSubmit
     }
   }
 
-  async function handleSubmitOffer(e) {
-    e.preventDefault();
+  async function submitOfferAction(action) {
     setSubmitError("");
     setSubmitSuccess("");
 
-    const validation = validateOfferForm({ offeredPrice, note });
-    if (!validation.valid) {
-      setFieldErrors(validation.errors);
-      return;
+    let body;
+    if (action === "counter") {
+      const validation = validateOfferForm({ offeredPrice, note });
+      if (!validation.valid) {
+        setFieldErrors(validation.errors);
+        return;
+      }
+      body = {
+        action: "counter",
+        unit_price: validation.cleaned.unit_price,
+        ...(validation.cleaned.note ? { note: validation.cleaned.note } : {})
+      };
+    } else {
+      const trimmedNote = note.trim();
+      if (trimmedNote.length > 500) {
+        setFieldErrors({ note: "Offer note must be 500 characters or fewer." });
+        return;
+      }
+      body = {
+        action,
+        ...(trimmedNote ? { note: trimmedNote } : {})
+      };
     }
 
     if (!firebaseUser) {
-      setSubmitError("You must be signed in to submit an offer.");
+      setSubmitError("You must be signed in to respond to offers.");
       return;
     }
 
     setSubmitting(true);
     try {
       const token = await firebaseUser.getIdToken();
-      const created = await apiRequest(`/requests/${request.id}/offers`, {
+      const response = await apiRequest(`/requests/${request.id}/offers`, {
         method: "POST",
         token,
-        body: validation.cleaned
+        body
       });
-      const normalized = normalizeOffer(created) || {
-        id: Date.now(),
-        offeredPrice: validation.cleaned.offeredPrice,
-        note: validation.cleaned.note,
-        senderName: roleView === "seller" ? "You (Seller)" : "You (Buyer)",
-        createdAt: new Date().toISOString()
-      };
-      setOffers(prev => [...prev, normalized]);
+
+      const createdOffer = normalizeOffer(response?.offer ?? response);
+      const nextStatus =
+        response?.request_status ??
+        response?.requestStatus ??
+        (action === "accept" ? "accepted" : action === "reject" ? "rejected" : "countered");
+
+      const displayPrice =
+        createdOffer?.unitPrice ?? (action === "counter" ? body.unit_price : null);
+
+      if (createdOffer && createdOffer.id !== undefined) {
+        setOffers(prev => [...prev, createdOffer]);
+        setLatestOfferId(createdOffer.id);
+      } else {
+        setOffers(prev => [
+          ...prev,
+          {
+            id: Date.now(),
+            action,
+            unitPrice: displayPrice,
+            offeredPrice: displayPrice,
+            note: body.note || "",
+            senderName: roleView === "seller" ? "You (Seller)" : "You (Buyer)",
+            createdAt: new Date().toISOString()
+          }
+        ]);
+      }
+
+      setServerStatus(String(nextStatus).toLowerCase());
+      if (action === "accept" || action === "reject") {
+        setCanRespond(false);
+      }
       setOfferedPrice("");
       setNote("");
       setFieldErrors({});
       setSubmitSuccess(
-        roleView === "seller" ? "Counter-offer sent to buyer." : "Price offer sent to seller."
+        action === "accept"
+          ? "Offer accepted."
+          : action === "reject"
+            ? "Offer rejected."
+            : roleView === "seller"
+              ? "Counter-offer sent to buyer."
+              : "Counter-offer sent to seller."
       );
-      onOfferSubmitted?.(request.id, normalized.offeredPrice);
+
+      onOfferUpdated?.(request.id, {
+        status: String(nextStatus).toLowerCase(),
+        ...(displayPrice !== null ? { latestOfferPrice: displayPrice } : {})
+      });
     } catch (err) {
       setSubmitError(getRequestErrorMessage(err, "price offer"));
     } finally {
@@ -102,9 +169,11 @@ export default function OfferNegotiationPanel({ request, roleView, onOfferSubmit
     }
   }
 
-  const canNegotiate = request.status === "pending" && !request.listingIsFree;
+  const effectiveStatus = serverStatus || request.status;
+  const isNegotiableStatus = NEGOTIABLE_REQUEST_STATUSES.includes(effectiveStatus);
+  const canNegotiate = isNegotiableStatus && !request.listingIsFree && canRespond;
   const latestOffer = offers.length > 0 ? offers[offers.length - 1] : null;
-  const activeOfferPrice = latestOffer?.offeredPrice ?? request.latestOfferPrice;
+  const activeOfferPrice = latestOffer?.unitPrice ?? request.latestOfferPrice;
 
   return (
     <div className="mt-4 border-t border-slate-100 pt-3">
@@ -167,7 +236,15 @@ export default function OfferNegotiationPanel({ request, roleView, onOfferSubmit
                 >
                   <div className="min-w-0">
                     <span className="font-bold text-forest">{offer.senderName}</span>{" "}
-                    <span className="font-extrabold text-leaf">offered ৳{offer.offeredPrice}</span>
+                    <span className="font-extrabold text-leaf">
+                      {offer.action === "accept"
+                        ? "accepted offer"
+                        : offer.action === "reject"
+                          ? "rejected offer"
+                          : offer.unitPrice !== null
+                            ? `offered ৳${offer.unitPrice}`
+                            : "sent an offer"}
+                    </span>
                     {offer.note && <p className="mt-0.5 break-words text-slate-600">{offer.note}</p>}
                   </div>
                   {offer.createdAt && (
@@ -184,15 +261,26 @@ export default function OfferNegotiationPanel({ request, roleView, onOfferSubmit
             <p className="mt-3 text-xs text-slate-600">
               This listing is offered for free — no price negotiation needed.
             </p>
-          ) : !canNegotiate ? (
+          ) : !isNegotiableStatus ? (
             <p className="mt-3 text-xs text-slate-500">
-              Negotiation is closed because this request is {request.status}.
+              Negotiation is closed because this request is {effectiveStatus}.
+            </p>
+          ) : !canRespond ? (
+            <p className="mt-3 text-xs text-slate-500">
+              Waiting for the other participant to respond to the latest offer.
             </p>
           ) : (
-            <form onSubmit={handleSubmitOffer} className="mt-4 grid gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2" noValidate>
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                submitOfferAction("counter");
+              }}
+              className="mt-4 grid gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2"
+              noValidate
+            >
               <div>
                 <label htmlFor={`offer-price-${request.id}`} className="block text-xs font-semibold text-slate-700">
-                  {roleView === "seller" ? "Counter-offer price (৳)" : "Your price offer (৳)"}
+                  {roleView === "seller" ? "Counter-offer unit price (৳)" : "Your unit price offer (৳)"}
                 </label>
                 <input
                   id={`offer-price-${request.id}`}
@@ -256,9 +344,33 @@ export default function OfferNegotiationPanel({ request, roleView, onOfferSubmit
                 <span className="text-[11px] text-slate-500">
                   Payment is arranged directly in person at pickup — no online payment.
                 </span>
-                <button type="submit" disabled={submitting} className="btn-primary !px-4 !py-2 text-xs">
-                  {submitting ? "Sending…" : roleView === "seller" ? "Send counter-offer" : "Send offer"}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {latestOfferId !== null && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => submitOfferAction("accept")}
+                        className="btn-outline !px-3 !py-2 text-xs text-forest hover:bg-emerald-50"
+                      >
+                        <Check size={14} aria-hidden="true" />
+                        <span>Accept offer</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => submitOfferAction("reject")}
+                        className="btn-outline !px-3 !py-2 text-xs text-rose-700 hover:bg-rose-50"
+                      >
+                        <X size={14} aria-hidden="true" />
+                        <span>Reject offer</span>
+                      </button>
+                    </>
+                  )}
+                  <button type="submit" disabled={submitting} className="btn-primary !px-4 !py-2 text-xs">
+                    {submitting ? "Sending…" : "Send counter-offer"}
+                  </button>
+                </div>
               </div>
             </form>
           )}

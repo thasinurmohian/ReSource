@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { Heart, MapPin, Search, Trash2 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext.jsx";
+import MaterialImage from "../listings/MaterialImage.jsx";
 import { useWishlist } from "./WishlistContext.jsx";
 
 export default function WishlistPage() {
@@ -49,9 +50,7 @@ export default function WishlistPage() {
           {items.map(item => (
             <article key={item.id} className="material-card flex flex-col justify-between">
               <Link to={`/materials/${item.id}`} className="block flex-1">
-                <div className="flex h-36 items-center justify-center bg-emerald-50 text-4xl" aria-hidden="true">
-                  🧱
-                </div>
+                <MaterialImage listing={item} className="h-36 w-full" iconSize={36} />
                 <div className="p-5 pb-3">
                   <div className="flex items-start justify-between gap-3">
                     <h2 className="font-bold text-forest">{item.title}</h2>

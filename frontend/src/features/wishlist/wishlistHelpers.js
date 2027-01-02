@@ -22,6 +22,9 @@ export function normalizeWishlistItem(listing) {
     longitude: listing.longitude ?? listing.lng ?? null,
     seller_id: listing.seller_id ?? listing.sellerId ?? null,
     seller_name: listing.seller_name ?? listing.sellerName ?? "",
+    imageUrls: Array.isArray(listing.imageUrls ?? listing.image_urls)
+      ? (listing.imageUrls ?? listing.image_urls)
+      : [],
     savedAt: listing.savedAt || new Date().toISOString()
   };
 }

@@ -1,10 +1,24 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
-import { MapPin, ArrowLeft, Navigation, Send, CheckCircle2, ClipboardList, Heart, MessageSquare } from "lucide-react";
-import { apiRequest } from "../../lib/api.js";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Edit3,
+  Heart,
+  MapPin,
+  MessageSquare,
+  Navigation,
+  Send,
+  Trash2
+} from "lucide-react";
+import { apiRequest, apiRequestDetailed } from "../../lib/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { useWishlist } from "../wishlist/WishlistContext.jsx";
 import ListingReviewsSection from "../reviews/ListingReviewsSection.jsx";
+import MaterialImage from "./MaterialImage.jsx";
+import { extractListingImages } from "./listingHelpers.js";
 import {
   getRequestErrorMessage,
   isOwnListing,
@@ -18,14 +32,32 @@ import {
   loadSavedLocation
 } from "./locationHelpers.js";
 
+function formatAvailabilityDate(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric"
+  });
+}
+
 export default function ListingDetailPage() {
   const { id } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const { firebaseUser, profile } = useAuth();
   const { isSaved, toggleItem } = useWishlist();
+
   const [item, setItem] = useState(null);
   const [error, setError] = useState("");
   const [userLocation] = useState(() => loadSavedLocation());
+  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
+
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const [requestedQuantity, setRequestedQuantity] = useState("1");
   const [message, setMessage] = useState("");
@@ -34,11 +66,17 @@ export default function ListingDetailPage() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [requestError, setRequestError] = useState("");
   const [requestSuccess, setRequestSuccess] = useState("");
+  const [createdConversationId, setCreatedConversationId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const qtyInputRef = useRef(null);
 
   useEffect(() => {
     setError("");
     setItem(null);
+    setSelectedImageIdx(0);
+    setConfirmDelete(false);
+    setDeleteError("");
     apiRequest(`/listings/${id}`)
       .then(data => {
         setItem(data);
@@ -62,16 +100,38 @@ export default function ListingDetailPage() {
   }
   if (!item) return <div className="container-shell py-16">Loading material…</div>;
 
+  const images = extractListingImages(item);
+  const activeImageItem =
+    images.length > 0 ? { ...item, imageUrls: [images[selectedImageIdx] || images[0]] } : item;
   const listingCoords = extractListingCoordinates(item);
   const distanceKm = getListingDistanceKm(item, userLocation);
   const isFree = Boolean(item.is_free || item.isFree);
   const ownListing = isOwnListing(item, profile);
   const saved = isSaved(item.id);
+  const availableUntilLabel = formatAvailabilityDate(item.available_until ?? item.availableUntil);
+
+  async function handleDeleteListing() {
+    if (!firebaseUser) return;
+    setDeleteError("");
+    setDeleting(true);
+    try {
+      const token = await firebaseUser.getIdToken();
+      await apiRequest(`/listings/${item.id}`, {
+        method: "DELETE",
+        token
+      });
+      navigate("/materials", { replace: true });
+    } catch (err) {
+      setDeleteError(err.message || "Could not delete listing.");
+      setDeleting(false);
+    }
+  }
 
   async function handleRequestSubmit(e) {
     e.preventDefault();
     setRequestError("");
     setRequestSuccess("");
+    setCreatedConversationId(null);
 
     const reqValidation = validateRequestForm({ requestedQuantity, message }, item);
     const nextErrors = { ...reqValidation.errors };
@@ -97,7 +157,7 @@ export default function ListingDetailPage() {
     setSubmitting(true);
     try {
       const token = await firebaseUser.getIdToken();
-      const created = await apiRequest("/requests", {
+      const { data: created, headers } = await apiRequestDetailed("/requests", {
         method: "POST",
         token,
         body: {
@@ -107,25 +167,45 @@ export default function ListingDetailPage() {
         }
       });
 
+      const isIdempotentReplay = headers?.get?.("X-Idempotent-Replay") === "true";
       const createdId = created?.id ?? created?.request_id ?? created?.requestId;
+      const convoId = created?.conversation_id ?? created?.conversationId ?? null;
+      setCreatedConversationId(convoId);
+
       if (offerValidation && createdId) {
         try {
           await apiRequest(`/requests/${createdId}/offers`, {
             method: "POST",
             token,
-            body: offerValidation.cleaned
+            body: {
+              action: "counter",
+              unit_price: offerValidation.cleaned.unit_price,
+              ...(offerValidation.cleaned.note ? { note: offerValidation.cleaned.note } : {})
+            }
           });
-          setRequestSuccess("Your material request and price offer were sent to the seller.");
+          setRequestSuccess(
+            isIdempotentReplay
+              ? "You already have an active request for this listing — your price offer was attached."
+              : "Your material request, conversation, and price offer were sent to the seller."
+          );
         } catch (offerErr) {
           setRequestSuccess(
-            `Your material request was sent, though the initial price offer could not be attached (${getRequestErrorMessage(
+            `${
+              isIdempotentReplay
+                ? "You already have an active request for this listing."
+                : "Your material request was sent."
+            } The initial price offer could not be attached (${getRequestErrorMessage(
               offerErr,
               "price offer"
             )}).`
           );
         }
       } else {
-        setRequestSuccess("Your material request was sent to the seller.");
+        setRequestSuccess(
+          isIdempotentReplay
+            ? "You already have an active request for this listing — opened your existing request."
+            : "Your material request was sent and a direct conversation was started with the seller."
+        );
       }
 
       setMessage("");
@@ -145,9 +225,27 @@ export default function ListingDetailPage() {
         <ArrowLeft size={16} aria-hidden="true" /> Back to materials
       </Link>
       <div className="mt-7 grid gap-9 md:grid-cols-2">
-        <div className="flex min-h-80 items-center justify-center rounded-3xl bg-emerald-50 text-8xl" aria-hidden="true">
-          🧱
+        <div>
+          <MaterialImage listing={activeImageItem} className="min-h-80 w-full rounded-3xl" iconSize={72} />
+          {images.length > 1 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {images.map((url, idx) => (
+                <button
+                  key={url}
+                  type="button"
+                  onClick={() => setSelectedImageIdx(idx)}
+                  aria-label={`View image ${idx + 1}`}
+                  className={`h-16 w-16 overflow-hidden rounded-xl border-2 transition ${
+                    idx === selectedImageIdx ? "border-leaf" : "border-transparent opacity-75 hover:opacity-100"
+                  }`}
+                >
+                  <img src={url} alt="" className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
+
         <div>
           <span className="eyebrow !text-leaf">{item.category}</span>
           <h1 className="mt-3 text-4xl font-black text-forest">{item.title}</h1>
@@ -160,6 +258,12 @@ export default function ListingDetailPage() {
               Quantity: {item.quantity} {item.unit}
             </p>
             <p className="text-sm text-slate-600">Condition: {item.condition}</p>
+            {availableUntilLabel && (
+              <p className="mt-2 flex items-center gap-2 text-sm text-slate-600">
+                <Calendar size={15} aria-hidden="true" />
+                <span>Available until {availableUntilLabel}</span>
+              </p>
+            )}
             <p className="mt-3 flex items-center gap-2 text-sm text-slate-600">
               <MapPin size={16} aria-hidden="true" />
               <span>{item.address || "Pickup location unspecified"}</span>
@@ -198,12 +302,61 @@ export default function ListingDetailPage() {
               </button>
 
               {firebaseUser && !ownListing && (
-                <Link to={`/messages?listingId=${item.id}`} className="btn-outline !px-4 !py-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => qtyInputRef.current?.focus()}
+                  className="btn-outline !px-4 !py-2 text-xs"
+                >
                   <MessageSquare size={14} className="text-leaf" aria-hidden="true" />
-                  <span>Contact seller</span>
-                </Link>
+                  <span>Request to message seller</span>
+                </button>
+              )}
+
+              {ownListing && (
+                <>
+                  <Link to={`/listings/${item.id}/edit`} className="btn-outline !px-4 !py-2 text-xs">
+                    <Edit3 size={14} className="text-leaf" aria-hidden="true" />
+                    <span>Edit listing</span>
+                  </Link>
+                  {!confirmDelete ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(true)}
+                      className="btn-outline !px-4 !py-2 text-xs text-rose-700 hover:bg-rose-50"
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>Delete listing</span>
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs">
+                      <span className="font-semibold text-rose-900">Delete permanently?</span>
+                      <button
+                        type="button"
+                        disabled={deleting}
+                        onClick={handleDeleteListing}
+                        className="rounded-lg bg-rose-700 px-3 py-1 font-bold text-white hover:bg-rose-800 disabled:opacity-50"
+                      >
+                        {deleting ? "Deleting…" : "Confirm delete"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deleting}
+                        onClick={() => setConfirmDelete(false)}
+                        className="btn-outline !px-2.5 !py-1 text-xs"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
+
+            {deleteError && (
+              <p className="notice mt-3 text-xs" role="alert">
+                {deleteError}
+              </p>
+            )}
           </div>
 
           <section
@@ -214,12 +367,12 @@ export default function ListingDetailPage() {
               Request this material
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Arrange pickup and pay the seller directly in person after inspecting the material — no online payments or middlemen.
+              Submitting a request starts a direct conversation with the seller. Pay and pick up directly in person — no online payments or middlemen.
             </p>
 
             {!firebaseUser ? (
               <div className="mt-4 rounded-xl bg-sand/60 p-4 text-sm text-slate-700">
-                <p>Sign in to request a quantity or propose a price directly to the seller.</p>
+                <p>Sign in to submit a material request, message the seller, or propose a price.</p>
                 <Link
                   to="/login"
                   state={{ from: location }}
@@ -246,6 +399,7 @@ export default function ListingDetailPage() {
                     Requested quantity ({item.unit})
                   </label>
                   <input
+                    ref={qtyInputRef}
                     id="request-quantity"
                     type="number"
                     min="0.001"
@@ -290,7 +444,7 @@ export default function ListingDetailPage() {
                     {includeOffer && (
                       <div className="mt-3">
                         <label htmlFor="initial-offer-price" className="block text-xs font-semibold text-slate-700">
-                          Offered price (৳)
+                          Offered unit price (৳)
                         </label>
                         <input
                           id="initial-offer-price"
@@ -320,7 +474,7 @@ export default function ListingDetailPage() {
 
                 <div>
                   <label htmlFor="request-message" className="block text-sm font-semibold text-slate-700">
-                    Message to seller <span className="font-normal text-slate-400">(optional)</span>
+                    Initial message to seller <span className="font-normal text-slate-400">(optional)</span>
                   </label>
                   <textarea
                     id="request-message"
@@ -357,9 +511,19 @@ export default function ListingDetailPage() {
                       <CheckCircle2 size={15} className="shrink-0 text-leaf" aria-hidden="true" />
                       <span>{requestSuccess}</span>
                     </div>
-                    <Link to="/requests" className="font-bold underline">
-                      View &amp; negotiate in My Requests
-                    </Link>
+                    <div className="flex flex-wrap gap-3">
+                      <Link to="/requests" className="font-bold underline">
+                        View &amp; negotiate in My Requests
+                      </Link>
+                      {createdConversationId && (
+                        <Link
+                          to={`/messages?conversationId=${encodeURIComponent(createdConversationId)}`}
+                          className="font-bold underline"
+                        >
+                          Open conversation
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 )}
 

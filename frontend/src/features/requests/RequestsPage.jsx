@@ -5,6 +5,7 @@ import { apiRequest } from "../../lib/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import OfferNegotiationPanel from "./OfferNegotiationPanel.jsx";
 import {
+  NEGOTIABLE_REQUEST_STATUSES,
   getRequestErrorMessage,
   getRequestStatusMeta,
   splitRequestsByRole
@@ -74,13 +75,18 @@ export default function RequestsPage() {
     }
   }
 
-  function handleOfferSubmitted(requestId, offeredPrice) {
+  function handleOfferUpdated(requestId, updates) {
     setRequests(prev =>
-      prev.map(item =>
-        item.id === requestId
-          ? { ...item, latest_offered_price: offeredPrice, latestOfferPrice: offeredPrice }
-          : item
-      )
+      prev.map(item => {
+        if (item.id !== requestId) return item;
+        return {
+          ...item,
+          ...(updates.status ? { status: updates.status } : {}),
+          ...(updates.latestOfferPrice !== undefined
+            ? { latest_offered_price: updates.latestOfferPrice, latestOfferPrice: updates.latestOfferPrice }
+            : {})
+        };
+      })
     );
   }
 
@@ -188,9 +194,12 @@ export default function RequestsPage() {
           {visibleRequests.map(req => {
             const statusMeta = getRequestStatusMeta(req.status);
             const isSellerTab = activeTab === "incoming";
-            const isPending = req.status === "pending";
+            const isActiveNegotiation = NEGOTIABLE_REQUEST_STATUSES.includes(req.status);
             const isConfirming = pendingConfirm?.id === req.id;
             const isBusy = updatingId === req.id;
+            const convoLink = req.conversationId
+              ? `/messages?conversationId=${encodeURIComponent(req.conversationId)}`
+              : "/messages";
 
             return (
               <article
@@ -234,15 +243,15 @@ export default function RequestsPage() {
 
                     <p className="mt-1 text-xs text-slate-500">
                       {isSellerTab ? `Buyer: ${req.buyerName}` : `Seller: ${req.sellerName}`}
-                      {req.listingId && (
+                      {(req.conversationId || req.listingId) && (
                         <>
                           {" · "}
                           <Link
-                            to={`/messages?listingId=${req.listingId}`}
+                            to={convoLink}
                             className="inline-flex items-center gap-1 font-semibold text-leaf hover:underline"
                           >
                             <MessageSquare size={12} aria-hidden="true" />
-                            <span>Message {isSellerTab ? "buyer" : "seller"}</span>
+                            <span>Open conversation</span>
                           </Link>
                         </>
                       )}
@@ -255,7 +264,7 @@ export default function RequestsPage() {
                     )}
                   </div>
 
-                  {isPending && (
+                  {isActiveNegotiation && (
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       {isConfirming ? (
                         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs">
@@ -315,7 +324,7 @@ export default function RequestsPage() {
                 <OfferNegotiationPanel
                   request={req}
                   roleView={isSellerTab ? "seller" : "buyer"}
-                  onOfferSubmitted={handleOfferSubmitted}
+                  onOfferUpdated={handleOfferUpdated}
                 />
               </article>
             );

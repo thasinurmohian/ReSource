@@ -42,6 +42,7 @@ export default function App() {
           <Route path="/notifications" element={<Protected><NotificationsPage /></Protected>} />
           <Route path="/transactions" element={<Protected><TransactionsPage /></Protected>} />
           <Route path="/listings/new" element={<Protected><ListingFormPage /></Protected>} />
+          <Route path="/listings/:id/edit" element={<Protected><ListingFormPage mode="edit" /></Protected>} />
           <Route path="*" element={<div className="container-shell py-24 text-center"><h1 className="text-3xl font-bold">Page not found</h1></div>} />
         </Route>
       </Routes>

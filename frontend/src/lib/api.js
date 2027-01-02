@@ -1,6 +1,6 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
 
-export async function apiRequest(path, { token, method = "GET", body, headers = {} } = {}) {
+export async function apiRequestDetailed(path, { token, method = "GET", body, headers = {} } = {}) {
   let response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -19,7 +19,9 @@ export async function apiRequest(path, { token, method = "GET", body, headers = 
     throw error;
   }
 
-  if (response.status === 204) return null;
+  if (response.status === 204) {
+    return { data: null, headers: response.headers, status: response.status };
+  }
 
   const text = await response.text();
   let payload = {};
@@ -38,7 +40,16 @@ export async function apiRequest(path, { token, method = "GET", body, headers = 
     throw error;
   }
 
-  return payload.data ?? payload;
+  return {
+    data: payload.data ?? payload,
+    headers: response.headers,
+    status: response.status
+  };
+}
+
+export async function apiRequest(path, options = {}) {
+  const { data } = await apiRequestDetailed(path, options);
+  return data;
 }
 
 export { API_BASE };

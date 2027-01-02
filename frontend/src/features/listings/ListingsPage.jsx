@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Search, MapPin, Package, Navigation, Heart } from "lucide-react";
+import { Search, MapPin, Package, Navigation, Heart, ChevronLeft, ChevronRight } from "lucide-react";
 import { apiRequest } from "../../lib/api.js";
 import { useWishlist } from "../wishlist/WishlistContext.jsx";
 import LocationControlPanel from "./LocationControlPanel.jsx";
+import MaterialImage from "./MaterialImage.jsx";
+import {
+  DEFAULT_PAGE_SIZE,
+  LISTING_CATEGORIES,
+  LISTING_CONDITIONS,
+  buildListingsQueryString,
+  filterListingsClientSide,
+  paginateItems
+} from "./listingHelpers.js";
 import {
   DEFAULT_RADIUS_KM,
   annotateAndFilterListings,
@@ -18,7 +27,15 @@ export default function ListingsPage({ initialNearby = false }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { isSaved, toggleItem } = useWishlist();
+
   const [query, setQuery] = useState(() => searchParams.get("q") || "");
+  const [category, setCategory] = useState(() => searchParams.get("category") || "");
+  const [condition, setCondition] = useState(() => searchParams.get("condition") || "");
+  const [freeOnly, setFreeOnly] = useState(() => searchParams.get("free") === "true");
+  const [minPrice, setMinPrice] = useState(() => searchParams.get("minPrice") || "");
+  const [maxPrice, setMaxPrice] = useState(() => searchParams.get("maxPrice") || "");
+  const [page, setPage] = useState(1);
+
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,13 +56,14 @@ export default function ListingsPage({ initialNearby = false }) {
     }
   }, [initialNearby, searchParams]);
 
-  async function load(q = "") {
+  async function load(filters = { q: query, category, condition, freeOnly, minPrice, maxPrice }) {
     setLoading(true);
     setError("");
     try {
       // TODO(backend-coordination): Once backend/Sudipta implements GET /api/discovery/nearby
       // with latitude/longitude columns on listings, switch nearby queries to the server endpoint.
-      const data = await apiRequest(`/listings${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+      const qs = buildListingsQueryString(filters);
+      const data = await apiRequest(`/listings${qs}`);
       setItems(Array.isArray(data) ? data : data.data || []);
     } catch (e) {
       setError(e.message);
@@ -56,11 +74,33 @@ export default function ListingsPage({ initialNearby = false }) {
   }
 
   useEffect(() => {
-    load(searchParams.get("q") || "");
+    load({
+      q: searchParams.get("q") || "",
+      category: searchParams.get("category") || "",
+      condition: searchParams.get("condition") || "",
+      freeOnly: searchParams.get("free") === "true",
+      minPrice: searchParams.get("minPrice") || "",
+      maxPrice: searchParams.get("maxPrice") || ""
+    });
   }, []);
+
+  function syncUrlAndFetch(nextFilters) {
+    const nextParams = new URLSearchParams();
+    if (nearbyOnly) nextParams.set("nearby", "1");
+    if (nextFilters.q.trim()) nextParams.set("q", nextFilters.q.trim());
+    if (nextFilters.category) nextParams.set("category", nextFilters.category);
+    if (nextFilters.condition) nextParams.set("condition", nextFilters.condition);
+    if (nextFilters.freeOnly) nextParams.set("free", "true");
+    if (nextFilters.minPrice !== "") nextParams.set("minPrice", nextFilters.minPrice);
+    if (nextFilters.maxPrice !== "") nextParams.set("maxPrice", nextFilters.maxPrice);
+    setSearchParams(nextParams, { replace: true });
+    setPage(1);
+    load(nextFilters);
+  }
 
   function handleLocationChange(nextLocation) {
     setUserLocation(nextLocation);
+    setPage(1);
     if (nextLocation) {
       saveLocation(nextLocation);
     } else {
@@ -70,6 +110,7 @@ export default function ListingsPage({ initialNearby = false }) {
 
   function handleModeChange(nextNearby) {
     setNearbyOnly(nextNearby);
+    setPage(1);
     const nextParams = new URLSearchParams(searchParams);
     if (nextNearby) {
       nextParams.set("nearby", "1");
@@ -86,39 +127,69 @@ export default function ListingsPage({ initialNearby = false }) {
     setSearchParams(nextParams, { replace: true });
   }
 
+  function handleResetFiltersOnly() {
+    const cleared = { q: "", category: "", condition: "", freeOnly: false, minPrice: "", maxPrice: "" };
+    setQuery("");
+    setCategory("");
+    setCondition("");
+    setFreeOnly(false);
+    setMinPrice("");
+    setMaxPrice("");
+    setPage(1);
+    syncUrlAndFetch(cleared);
+  }
+
   function handleResetAll() {
     setQuery("");
+    setCategory("");
+    setCondition("");
+    setFreeOnly(false);
+    setMinPrice("");
+    setMaxPrice("");
     setRadiusKm(DEFAULT_RADIUS_KM);
     setNearbyOnly(false);
+    setPage(1);
     if (location.pathname === "/nearby") {
       navigate("/materials", { replace: true });
     } else {
       setSearchParams(new URLSearchParams(), { replace: true });
     }
-    load("");
+    load({ q: "", category: "", condition: "", freeOnly: false, minPrice: "", maxPrice: "" });
   }
 
   function handleSearchSubmit(e) {
     e.preventDefault();
-    const trimmed = query.trim();
-    const nextParams = new URLSearchParams(searchParams);
-    if (trimmed) {
-      nextParams.set("q", trimmed);
-    } else {
-      nextParams.delete("q");
-    }
-    setSearchParams(nextParams, { replace: true });
-    load(trimmed);
+    syncUrlAndFetch({ q: query, category, condition, freeOnly, minPrice, maxPrice });
   }
+
+  const hasActiveFilters = Boolean(query.trim() || category || condition || freeOnly || minPrice || maxPrice);
+
+  const filteredByAttributes = useMemo(
+    () =>
+      filterListingsClientSide(items, {
+        q: query,
+        category,
+        condition,
+        freeOnly,
+        minPrice,
+        maxPrice
+      }),
+    [items, query, category, condition, freeOnly, minPrice, maxPrice]
+  );
 
   const { listings, totalCount, missingCoordinatesCount } = useMemo(
     () =>
-      annotateAndFilterListings(items, {
+      annotateAndFilterListings(filteredByAttributes, {
         userLocation,
         nearbyOnly,
         radiusKm
       }),
-    [items, userLocation, nearbyOnly, radiusKm]
+    [filteredByAttributes, userLocation, nearbyOnly, radiusKm]
+  );
+
+  const { pageItems, totalPages, currentPage } = useMemo(
+    () => paginateItems(listings, page, DEFAULT_PAGE_SIZE),
+    [listings, page]
   );
 
   return (
@@ -189,6 +260,132 @@ export default function ListingsPage({ initialNearby = false }) {
         )}
       </div>
 
+      <section
+        className="mt-5 rounded-3xl border border-emerald-950/10 bg-white p-4 shadow-sm sm:p-5"
+        aria-label="Material filters"
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div>
+            <label htmlFor="filter-category" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+              Category
+            </label>
+            <select
+              id="filter-category"
+              className="mt-1.5 w-full rounded-[11px] border border-[#d8e0da] bg-white px-[13px] py-[10px] text-sm text-slate-800 outline-none focus:border-[#2f855a] focus:ring-[3px] focus:ring-[#2f855a]/15"
+              value={category}
+              onChange={e => {
+                const next = e.target.value;
+                setCategory(next);
+                syncUrlAndFetch({ q: query, category: next, condition, freeOnly, minPrice, maxPrice });
+              }}
+            >
+              <option value="">All categories</option>
+              {LISTING_CATEGORIES.map(c => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-condition" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+              Condition
+            </label>
+            <select
+              id="filter-condition"
+              className="mt-1.5 w-full rounded-[11px] border border-[#d8e0da] bg-white px-[13px] py-[10px] text-sm text-slate-800 outline-none focus:border-[#2f855a] focus:ring-[3px] focus:ring-[#2f855a]/15"
+              value={condition}
+              onChange={e => {
+                const next = e.target.value;
+                setCondition(next);
+                syncUrlAndFetch({ q: query, category, condition: next, freeOnly, minPrice, maxPrice });
+              }}
+            >
+              <option value="">All conditions</option>
+              {LISTING_CONDITIONS.map(c => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="filter-min-price" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+              Min price (৳)
+            </label>
+            <input
+              id="filter-min-price"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="0"
+              disabled={freeOnly}
+              className="field mt-1.5 !py-2 text-sm disabled:bg-slate-50"
+              value={freeOnly ? "" : minPrice}
+              onChange={e => {
+                const next = e.target.value;
+                setMinPrice(next);
+                setPage(1);
+              }}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="filter-max-price" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+              Max price (৳)
+            </label>
+            <input
+              id="filter-max-price"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="Any"
+              disabled={freeOnly}
+              className="field mt-1.5 !py-2 text-sm disabled:bg-slate-50"
+              value={freeOnly ? "" : maxPrice}
+              onChange={e => {
+                const next = e.target.value;
+                setMaxPrice(next);
+                setPage(1);
+              }}
+            />
+          </div>
+
+          <div className="flex flex-col justify-end gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              <input
+                type="checkbox"
+                checked={freeOnly}
+                onChange={e => {
+                  const next = e.target.checked;
+                  setFreeOnly(next);
+                  syncUrlAndFetch({
+                    q: query,
+                    category,
+                    condition,
+                    freeOnly: next,
+                    minPrice: next ? "" : minPrice,
+                    maxPrice: next ? "" : maxPrice
+                  });
+                }}
+              />
+              <span>Free only</span>
+            </label>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFiltersOnly}
+                className="btn-outline !px-3 !py-1.5 text-xs"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
       <LocationControlPanel
         userLocation={userLocation}
         onLocationChange={handleLocationChange}
@@ -204,7 +401,11 @@ export default function ListingsPage({ initialNearby = false }) {
         <div className="notice mt-8" role="alert">
           {error}
           <p className="mt-1 text-sm">Check that the backend is running and the database is configured.</p>
-          <button type="button" className="mt-3 underline" onClick={() => load(query.trim())}>
+          <button
+            type="button"
+            className="mt-3 underline"
+            onClick={() => load({ q: query, category, condition, freeOnly, minPrice, maxPrice })}
+          >
             Try again
           </button>
         </div>
@@ -238,22 +439,29 @@ export default function ListingsPage({ initialNearby = false }) {
                   </>
                 )}
               </>
+            ) : hasActiveFilters ? (
+              "Try clearing one or more filters or adjusting your search query."
             ) : (
               "Try another search or check back later."
             )}
           </p>
-          {nearbyOnly && (
-            <div className="mt-5 flex flex-wrap justify-center gap-3">
-              {radiusKm < 5 && (
-                <button type="button" onClick={() => setRadiusKm(5)} className="btn-primary">
-                  Expand radius to 5 km
-                </button>
-              )}
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            {hasActiveFilters && (
+              <button type="button" onClick={handleResetFiltersOnly} className="btn-outline">
+                Clear filters
+              </button>
+            )}
+            {nearbyOnly && radiusKm < 5 && (
+              <button type="button" onClick={() => setRadiusKm(5)} className="btn-primary">
+                Expand radius to 5 km
+              </button>
+            )}
+            {nearbyOnly && (
               <button type="button" onClick={() => handleModeChange(false)} className="btn-outline">
                 Browse all materials
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       ) : (
         <>
@@ -264,14 +472,12 @@ export default function ListingsPage({ initialNearby = false }) {
             </p>
           )}
           <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {listings.map(item => {
+            {pageItems.map(item => {
               const saved = isSaved(item.id);
               return (
                 <article key={item.id} className="material-card flex flex-col justify-between">
                   <Link to={`/materials/${item.id}`} className="block flex-1">
-                    <div className="flex h-40 items-center justify-center bg-emerald-50 text-5xl" aria-hidden="true">
-                      🧱
-                    </div>
+                    <MaterialImage listing={item} className="h-40 w-full" iconSize={40} />
                     <div className="p-5 pb-3">
                       <div className="flex items-start justify-between gap-3">
                         <h2 className="font-bold text-forest">{item.title}</h2>
@@ -322,6 +528,37 @@ export default function ListingsPage({ initialNearby = false }) {
               );
             })}
           </div>
+
+          {totalPages > 1 && (
+            <nav
+              className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-950/10 bg-white px-4 py-3"
+              aria-label="Listings pagination"
+            >
+              <p className="text-xs font-semibold text-slate-600">
+                Page {currentPage} of {totalPages}
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage(p => Math.max(1, p - 1))}
+                  className="btn-outline !px-3 !py-1.5 text-xs disabled:opacity-50"
+                >
+                  <ChevronLeft size={14} aria-hidden="true" />
+                  <span>Previous</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                  className="btn-outline !px-3 !py-1.5 text-xs disabled:opacity-50"
+                >
+                  <span>Next</span>
+                  <ChevronRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </nav>
+          )}
         </>
       )}
     </div>
